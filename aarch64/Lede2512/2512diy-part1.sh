@@ -90,65 +90,19 @@ echo "[part1] 已写入 uci-defaults：zz-syncthing-ucitrack"
 ls -l "$UD" 2>/dev/null | tail -n 3
 
 #==============================================================================
-# 【临时】2026-11-13 回退 host 工具链，绕过 gettext host 编译失败
+# 【已撤 2026-11-24】曾在此回退 host 工具链，绕过 gettext host 编译失败
 #------------------------------------------------------------------------------
-# 现象（run 2026-11-13 夜）：编译走到 host 工具链阶段时
-#   staging_dir/host/share/gnulib/gnulib-tool.py: *** patch file
-#   lib/exitfail.h didn't apply cleanly
+# 原来钉的是：tools/gnulib、tools/coreutils、tools/elfutils 整体回退到
+#   80122fea（2026-09 状态），绕开 lib/exitfail.h 补丁打不上导致的
 #   ERROR: package/libs/gettext-full [host] failed to build.
-#   这是内容不匹配，确定性失败，重跑无效（不是偶发、也不是竞争条件）。
 #
-# 原因：上游 2026-11-13 06:44 UTC 的 bed88351（restore native macOS
-#   cross-compilation）把 tools/gnulib 从 stable-202401 升到 stable-202507，
-#   同时把 coreutils 升到 9.6、elfutils 升到 0.196。gettext-0.22.5 的 host
-#   构建在 autogen 阶段调用新版 gnulib-tool，它自带的 lib/exitfail.h 本地
-#   补丁对新版 gnulib 打不上，于是整包失败。
+# 为什么撤：上游 86866322（2026-11-17，gettext-full: align with stable-202507
+#   gnulib）把 gettext-full 从 0.22.5 升到 0.24.2（对齐 OpenWrt 官方 recipe），
+#   提交说明里明确写了 "its gnulib-local exitfail.h patch no longer applies"，
+#   新版源码不再需要那个本地补丁 → 回退 host 工具已无必要。
 #
-# 做法：把这三个 tools 目录整体回退到 bed88351 的父提交 80122fea
-#   （即 2026-09 的状态：gnulib stable-202401 / coreutils 9.5 / elfutils 0.195）。
-#   不用整树 checkout，上游其它更新照常获取；三者出自同一提交，互相配套，
-#   不会出现版本错配。
-#
-# 为什么先 rm -rf 再 checkout：git checkout <旧提交> -- <目录> 只把旧文件写回，
-#   **不会删除**新提交里新增的文件（例如新版 patch），残留文件照样会影响
-#   编译。先删目录再取，才能保证内容与旧提交完全一致。
-#
-# 【上游修好后怎么撤】只改这两处，不涉及别的东西：
-#   1) 删掉本文件 ">>> TMP-PIN 开始" 到 "<<< TMP-PIN 结束" 之间的全部内容
-#   2) 删掉 .github/workflows/Lede2512_FOL.yml 里名为「上游修复自检」的那一步
-#      （那步只是打印提示，留着也无害，删掉更干净）
-#   3) 推送后编一次：gettext host 能过 = 上游真的修好了
-#
-# 【怎么知道上游修好了】不用记日期、不用记哈希。本钉子已登记在
-#   aarch64/Lede2512/upstream-pins.conf（名字 gettext-host-gnulib），
-#   每次编译的「上游修补自检」步骤会打印结论，两行看完就行：
-#     【结论】全部未修复，所有钉子继续保留，本次不用做任何事
-#     【结论】有钉子对应的上游位置被改动了，按上面「处理」那一行做即可
-#   该结论也写在 Actions 运行页的 Summary 表格里，不必翻日志。
-#   将来若为别的上游问题再打钉子，同样往那个登记表加一行即可，不必改脚本。
+# 复发怎么办：如果再次出现 exitfail.h 打不上，钉子原文仍在 git 历史里
+#   （本文件此段的上一个版本），upstream-pins.conf 的「已撤掉的钉子」区
+#   也保留了两行登记，照抄即可。
 #==============================================================================
-# >>> TMP-PIN 开始（上游修复后整段删除）
-HOST_TOOLS_PIN=80122feac964889bc69b62420cedfefaaf701eb0
-HOST_TOOLS_DIRS="tools/gnulib tools/coreutils tools/elfutils"
-
-if ! git rev-parse --git-dir >/dev/null 2>&1; then
-    echo "[part1] !! 当前目录不是 git 仓库，无法回退 host 工具（gettext 会编不过）"
-    exit 1
-fi
-
-echo "[part1] 回退 host 工具到 ${HOST_TOOLS_PIN}（绕过 gettext host 编译失败）"
-for d in $HOST_TOOLS_DIRS; do
-    if ! git cat-file -e "${HOST_TOOLS_PIN}:${d}" 2>/dev/null; then
-        echo "[part1] !! ${HOST_TOOLS_PIN} 里找不到 ${d}，无法回退"
-        exit 1
-    fi
-    rm -rf "$d"
-    if ! git checkout "$HOST_TOOLS_PIN" -- "$d"; then
-        echo "[part1] !! 回退 ${d} 失败"
-        exit 1
-    fi
-    echo "[part1]   ${d} 已回退到 $(git show -s --format='%h %cd' --date=short "$HOST_TOOLS_PIN")"
-done
-echo "[part1]   gnulib 版本行：$(grep -m1 -E 'PKG_SOURCE_VERSION|PKG_VERSION' tools/gnulib/Makefile 2>/dev/null | tr -d ' ')"
-# <<< TMP-PIN 结束
 
