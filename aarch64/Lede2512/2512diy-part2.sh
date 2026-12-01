@@ -151,6 +151,8 @@ fi
 #     只改版本号和 hash，下载地址模板不用动（v2.0.0 的 tag 还在）。
 #     编译实际用的是 feeds 那份 Makefile，package 里那份如存在也一起改。
 #     hash 是 2026-12-01 实测下载 v2.0.0 源码包算出来的。
+#     另：v2.0.0 下 helloworld 自带的 001-Fix-rust-stable-build.patch 已作废
+#     （见下方删补丁段），不删第 17 步会直接失败。
 #
 #   注意：passwall 生成的 tuic 配置里 TLS 参数在 v2 里挪到了 [tls]，
 #     升版后要实测 TUIC 节点能不能连上；不兼容再调 passwall 的生成模板。
@@ -161,12 +163,44 @@ fi
 # ---------------------------------------------------------------------------
 for d in feeds/helloworld/tuic-client package/tuic-client; do
   [ -f "$d/Makefile" ] || continue
+  # package 那份若是 main 分支的老版预编译 Makefile（无顶层 PKG_HASH，
+  # PKG_VERSION 还是 1.0.0，下的是 EAimTY 预编译二进制），与 feeds 的 dev
+  # 源码版不一致，直接删掉，免得以后误用；编译用的是 feeds 那份。
+  # （helloworld 默认分支是 dev，part2 克隆用的 -b main 是旧分支。）
+  if [ "$d" = "package/tuic-client" ] && ! grep -q '^PKG_HASH:=' "$d/Makefile"; then
+    echo "[part2] tuic-client：$d 是 main 分支旧版预编译包，已删除，改用 feeds 那份"
+    rm -rf "$d"
+    continue
+  fi
   sed -i 's/^PKG_VERSION:=.*/PKG_VERSION:=2.0.0/' "$d/Makefile"
   sed -i 's/^PKG_HASH:=.*/PKG_HASH:=0ff30c3d00b885e7e3236064391be774a3a40a94296cba7f26ff1db64eb7f0fc/' "$d/Makefile"
   if grep -q '^PKG_VERSION:=2.0.0' "$d/Makefile" && grep -q '^PKG_HASH:=0ff30c3d00b885e7e3236064391be774a3a40a94296cba7f26ff1db64eb7f0fc' "$d/Makefile"; then
     echo "[part2] tuic-client 已升到 2.0.0：$d/Makefile"
   else
     echo "[part2] !! tuic-client 升版失败（没改上）：$d/Makefile，请检查上游 Makefile 格式是否变了"
+  fi
+done
+
+# v2.0.0 的补丁 001-Fix-rust-stable-build.patch 已作废，必须删掉，否则
+# 第 17 步直接失败（2026-12-02 run 46629676538 N1 第四次连续失败就是它）：
+#   Applying ./patches/001-Fix-rust-stable-build.patch
+#   can't find file to patch at input line 3
+#   Patch failed!  Please fix ./patches/001-Fix-rust-stable-build.patch!
+#   ERROR: package/feeds/helloworld/tuic-client failed to build.
+# 原因有两层：
+#   1) 补丁要改 tuic-client/src/main.rs，v2.0.0 把 crate 搬到
+#      crates/tuic-client/，这条路径已不存在；
+#   2) 补丁本身在 v2 里已无事可做——它只删 main.rs 开头的
+#      #![feature(ip)] 两行（让源码能在 stable Rust 下编），而 v2.0.0
+#      的 main.rs 开头根本没有这行（上游自己删了）。
+# 所以删补丁等于没删，风险低。将来 helloworld 上游自己升到 2.0.0 或改了
+# 补丁，自检报「上游已改动」时按 upstream-pins-helloworld.conf 的
+# 「修好后怎么处理」把本段（含删补丁）一起撤掉。
+for d in feeds/helloworld/tuic-client package/tuic-client; do
+  p="$d/patches/001-Fix-rust-stable-build.patch"
+  if [ -f "$p" ]; then
+    rm -f "$p"
+    echo "[part2] tuic-client：已删作废补丁 $p（v2.0.0 不再需要）"
   fi
 done
 
