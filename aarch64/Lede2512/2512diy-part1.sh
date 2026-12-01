@@ -106,44 +106,4 @@ ls -l "$UD" 2>/dev/null | tail -n 3
 #   也保留了两行登记，照抄即可。
 #==============================================================================
 
-#==============================================================================
-# 【临时补丁】内核 6.18.65 改了 slot.c 成员名，armsr 的 PCI pwrctrl 补丁打不上
-#------------------------------------------------------------------------------
-# 现象：target/linux/armsr/armv8/patches-6.18/30-0005-PCI-pwrctrl-Add-struct-
-#   pci_pwrctrl-power_on-off-cal.patch 打 slot.c 时
-#     Hunk #1 FAILED at 64.  1 out of 1 hunk FAILED
-#   → make[4]: *** [Makefile:33: .../.prepared_xxx] Error 1
-#   → ERROR: target/linux failed to build.（确定性失败，重跑无效）
-#
-# 原因：2026-11-23 17:36 UTC 上游 3bf60af8（kernel: bump 6.18 to 6.18.65）
-#   把内核升到 6.18.65，而 6.18.65 的 drivers/pci/pwrctrl/slot.c 把结构体成员
-#   slot->ctx 改名为 slot->pwrctrl（同目录 pwrseq.c 的 data->ctx 和
-#   include/linux/pci-pwrctrl.h 都没改名，所以补丁另外两段不受影响）。
-#   Lede 的补丁仍按 slot->ctx 写上下文 → 这一段内容不匹配。
-#
-# 做法：只改补丁文本，不动内核源码。仅当内核 patchlevel >= 65 时，把 armsr 的
-#   6.18 补丁里所有 slot->ctx 换成 slot->pwrctrl。
-#   **只替换 slot->ctx，不能动 data->ctx**（pwrseq.c 那边仍是 ctx）。
-#   幂等：改过的补丁再也 grep 不到 slot->ctx，重跑什么都不会做。
-#
-# 影响面：这批补丁只服务 Qualcomm QCS6490 / Radxa Dragon Q6A / TC9563 那块板，
-#   与 s905d / s905x3 无关，只是因为同属 armsr/armv8 目标才被一并打上。
-#
-# 撤销：上游把补丁 rebase 到 6.18.65 后本段自动失效（grep 不到就跳过），
-#   可以整段删掉。已登记在 upstream-pins.conf（kernel-6.18 / patches-6.18 两条）。
-#==============================================================================
-KPL=$(sed -n 's/^LINUX_VERSION-6\.18[[:space:]]*=[[:space:]]*\.\([0-9]\+\).*/\1/p' include/kernel-6.18 2>/dev/null | head -n 1)
-if [ -n "$KPL" ] && [ "$KPL" -ge 65 ] 2>/dev/null; then
-    fixed=0
-    for p in target/linux/armsr/armv8/patches-6.18/*.patch; do
-        [ -f "$p" ] || continue
-        grep -q 'slot->ctx' "$p" 2>/dev/null || continue
-        sed -i 's/slot->ctx/slot->pwrctrl/g' "$p"
-        echo "[part1] 内核 6.18.${KPL} 成员改名，修正补丁: $(basename "$p")"
-        fixed=$((fixed + 1))
-    done
-    if [ "$fixed" -gt 0 ]; then
-        echo "[part1] 共修正 ${fixed} 个 armsr 补丁（slot->ctx -> slot->pwrctrl）"
-    fi
-fi
 
