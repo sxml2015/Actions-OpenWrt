@@ -332,7 +332,7 @@ jobs:
       run: |
         bash "$GITHUB_WORKSPACE/aarch64/scripts/check_upstream.sh" \
              "$GITHUB_WORKSPACE/$UPSTREAM_PINS"
-                     UPSTREAM_REPO=fw876/helloworld bash "$GITHUB_WORKSPACE/aarch64/scripts/check_upstream.sh" \
+        UPSTREAM_REPO=fw876/helloworld bash "$GITHUB_WORKSPACE/aarch64/scripts/check_upstream.sh" \
              "$GITHUB_WORKSPACE/aarch64/Lede2512/upstream-pins-helloworld.conf"
 
     - name: 编译固件
