@@ -209,37 +209,19 @@ jobs:
         echo "DATE1=$(date "+%Y-%m-%d")" >> $GITHUB_ENV
 
     # 缓存按设备分开，避免两种编译参数互相污染
-    # 提速（2026-12-02）：只让它恢复工具链；skip 改回 true（命中时真正跳过工具链编译）；
-    #   skip_saving 关掉它自己的保存（它只在构建成功时才保存，最近全失败/
-    #   超时导致缓存从未存下），保存改由编译后的显式步骤做（if: always()）。
-    # 补丁（2026-12-03）：ccache 改回 true，不是为了让它管 .ccache（.ccache 仍由下面
-    #   单独的步骤管），而是因为只有 ccache:true 时它才用 restore-key 前缀恢复——
-    #   工具链保存改成每 run 唯一的 key（baseKey+run_id），避免固定 key 被残留的
-    #   预留锁住导致“another job may be creating this cache”（run 46925565483 已证实），
-    #   只有前缀恢复才能找到它。它恢复路径里带的 .ccache 只是摆设（工具链包里没有 .ccache）。
-    # 钉 SHA（2026-11-13）：原来跟 @main，上游一改就影响构建且无法审计。
-    #   对应 stupidloud/cachewrtbuild 的 main 分支 2026-05-10 提交。
-    #   升级办法：查 /repos/stupidloud/cachewrtbuild/commits/main 的 sha，替换此处。
-    - name: 缓存加速
-      uses: stupidloud/cachewrtbuild@b729f807837dbc3455d02fd35192660d9b662121
-      with:
-        mixkey: '${{ matrix.tag }}'
-        ccache: true
-        skip: true
-        toolchain: true
-        clean: false
-        skip_saving: true
-        prefix: ${{ github.workspace }}/openwrt
-
-    # ---- 提速（2026-12-02）：缓存拆分 + 显式保存 ----
-    #   根因：cachewrtbuild 的保存只在构建成功时才跑（post-if: success()），
-    #   最近 4 次构建全失败/超时，缓存从未存下，每次都是冷编；且第 17 步的
-    #   rm/make clean 会把恢复的工具链删掉。改法：
-    #   ① 工具链仍走 cachewrtbuild 恢复（精确 hash key），但关掉它的 ccache
-    #      与它自己的保存（skip_saving），保存改由下面显式步骤做；
-    #   ② ccache / sccache 各自单独缓存，key 不跟工具链 hash 走，
-    #      这样即使工具链 hash 变了，ccache 照样命中（ccache 按内容寻址，安全）；
-    #   ③ 保存步骤一律 if: always()，失败/超时也把进度存下来，下次接着用。
+    # 备选 B（2026-12-03）：不用 cachewrtbuild，三个缓存全部用同一套
+    #   actions/cache/restore@v4 + save@v4，key 逻辑完全一致，不再有
+    #   ccache:true/false 来回改的问题。工具链的 key 先算出来（下面第一步），
+    #   再用它恢复；保存时 key 带 run_id 后缀（每 run 唯一，避开固定 key 的
+    #   预留冲突，run 46925565483 已证实），恢复时用 restore-keys 前缀兜底。
+    #   cachewrtbuild 原来做的两件事，这里都保留了：
+    #   ① 恢复 staging_dir/host* + tool*（路径与它相同）；
+    #   ② 命中时用同样两行 sed 改 Makefile 跳过工具链编译（见下面“跳过工具链编译”一步，
+    #      sed 写法与 cachewrtbuild/fetch.js 相同；已在仓库钉的 2026-05-10 提交 b729f807
+    #      的 fetch.js + utils.js 上复核通过：两行 sed 一字不差，恢复路径 staging_dir/host* + tool* 也一致）。
+    #   注意：restore@v4 的 cache-hit 输出只在精确 key 命中时为 true；
+    #   前缀恢复（restore-keys 命中）时为 false，那时 sed 不跑、工具链按正常流程编，
+    #   只是 staging_dir 已恢复，make 会自己判断哪些已编好——不会白编，也不会错编。
     - name: 计算工具链缓存 key
       run: |
         cd "$GITHUB_WORKSPACE/openwrt"
@@ -247,6 +229,25 @@ jobs:
         echo "TOOLCHAIN_HASH=$TOOLCHAIN_HASH" >> $GITHUB_ENV
         echo "TOOLCHAIN_CACHE_KEY=${{ matrix.tag }}-cache-openwrt-$TOOLCHAIN_HASH" >> $GITHUB_ENV
         echo "工具链缓存 key：${{ matrix.tag }}-cache-openwrt-$TOOLCHAIN_HASH"
+
+    - name: 恢复工具链缓存
+      id: restore-toolchain
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          openwrt/staging_dir/host*
+          openwrt/staging_dir/tool*
+        key: ${{ env.TOOLCHAIN_CACHE_KEY }}
+        restore-keys: |
+          ${{ env.TOOLCHAIN_CACHE_KEY }}-
+
+    - name: 命中工具链缓存时跳过工具链编译
+      if: steps.restore-toolchain.outputs.cache-hit == 'true'
+      run: |
+        cd "$GITHUB_WORKSPACE/openwrt"
+        sed -i 's/ $(tool.*\/stamp-compile)//;' Makefile
+        sed -i 's/ $(tool.*\/stamp-install)//;' Makefile
+        echo "工具链缓存精确命中，已跳过工具链编译（与 cachewrtbuild 的 skip 做法相同）"
 
     - name: 恢复 ccache
       uses: actions/cache/restore@v4
