@@ -138,28 +138,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 【临时补丁】helloworld 的 tuic-client 仍钉 1.7.2，但上游 Itsusinn/tuic 已删掉
-#   全部 v1 tag（现只剩 v2.0.0，2026-11-28），1.7.2 四个下载源全 404：
-#     codeload.github.com/Itsusinn/tuic/tar.gz/v1.7.2
-#     sources.cdn.openwrt.org / sources.openwrt.org / mirror2.openwrt.org
-#   现象：2026-12-01 run 46488791390 第三次连续失败，第 17 步「编译固件」退出码 2，
-#     ERROR: package/feeds/helloworld/tuic-client failed to build。
-#
-#   做法：升到上游现存唯一的 v2.0.0（仍是 TUIC v5 协议，发布说明写明客户端旧的
-#     [relay] 配置仍可读取，客户端可单独升级；crate 搬到 crates/tuic-client，
-#     ring / jemallocator 特性还在，Cargo.lock 在，Rust 需 >= 1.85）。
-#     只改版本号和 hash，下载地址模板不用动（v2.0.0 的 tag 还在）。
-#     编译实际用的是 feeds 那份 Makefile，package 里那份如存在也一起改。
-#     hash 是 2026-12-01 实测下载 v2.0.0 源码包算出来的。
-#     另：v2.0.0 下 helloworld 自带的 001-Fix-rust-stable-build.patch 已作废
-#     （见下方删补丁段），不删第 17 步会直接失败。
-#
-#   注意：passwall 生成的 tuic 配置里 TLS 参数在 v2 里挪到了 [tls]，
-#     升版后要实测 TUIC 节点能不能连上；不兼容再调 passwall 的生成模板。
-#
-#   何时能删：已登记在 upstream-pins-helloworld.conf（tuic-client-version）。
-#     helloworld 上游自己把 PKG_VERSION 升到 2.0.0 或改了下载源后，
-#     自检会报「上游已改动」，按登记的「修好后怎么处理」删掉本段即可。
+# tuic-client：上游已自己升到 2.1.0（2026-12-02，helloworld dev，e2ed8924），
+#   1.7.2 下载 404 已在上游修好，本段不再强制升版到 2.0.0（2026-12-05 撤掉，
+#   登记见 upstream-pins-helloworld.conf 的 tuic-client-version）。
+#   注意：只撤升版，删作废补丁那段要留着——上游 2.1.0 包里仍带着
+#   001-Fix-rust-stable-build.patch（改 tuic-client/src/main.rs，v2 里已无此文件），
+#   不删第 17 步会直接失败（见下方删补丁段）。
+#   另：passwall 生成的 tuic 配置里 TLS 参数在 v2 里挪到了 [tls]，
+#   升到 2.1.0 后要实测 TUIC 节点能不能连上；不兼容再调 passwall 的生成模板。
 # ---------------------------------------------------------------------------
 for d in feeds/helloworld/tuic-client package/tuic-client; do
   [ -f "$d/Makefile" ] || continue
@@ -172,13 +158,7 @@ for d in feeds/helloworld/tuic-client package/tuic-client; do
     rm -rf "$d"
     continue
   fi
-  sed -i 's/^PKG_VERSION:=.*/PKG_VERSION:=2.0.0/' "$d/Makefile"
-  sed -i 's/^PKG_HASH:=.*/PKG_HASH:=0ff30c3d00b885e7e3236064391be774a3a40a94296cba7f26ff1db64eb7f0fc/' "$d/Makefile"
-  if grep -q '^PKG_VERSION:=2.0.0' "$d/Makefile" && grep -q '^PKG_HASH:=0ff30c3d00b885e7e3236064391be774a3a40a94296cba7f26ff1db64eb7f0fc' "$d/Makefile"; then
-    echo "[part2] tuic-client 已升到 2.0.0：$d/Makefile"
-  else
-    echo "[part2] !! tuic-client 升版失败（没改上）：$d/Makefile，请检查上游 Makefile 格式是否变了"
-  fi
+  echo "[part2] tuic-client：用上游版本 $(grep '^PKG_VERSION:=' "$d/Makefile" | cut -d= -f2)：$d/Makefile"
 done
 
 # v2.0.0 的补丁 001-Fix-rust-stable-build.patch 已作废，必须删掉，否则
