@@ -39,7 +39,10 @@ DEVICES = {
     "n1": {
         "label": "Phicomm N1 (s905d)",
         "short": "N1",
-        "opt": "-Os -pipe -mcpu=generic",
+        # S905D 是 Cortex-A53，实测 /proc/cpuinfo 带 aes pmull sha1 sha2，
+        # 所以开 -march=armv8-a+crypto 安全；-mtune=cortex-a53 按 A53 流水线排布。
+        # 之前是 -mcpu=generic（通用 fallback，不开加密指令），已换。
+        "opt": "-Os -pipe -march=armv8-a+crypto -mtune=cortex-a53",
     },
     "x96": {
         "label": "X96 Max+ (s905x3)",
