@@ -291,16 +291,17 @@ fi
 `crypto/tls` 会话票据缺陷，运行中会持续 panic 重启。官方 v2 只发布 tar.gz、没有 ipk，
 所以只能绕过 opkg 直接替换二进制。
 
-### A.2 三个文件，覆盖到 feed 包内
+### A.2 四个文件，覆盖到 feed 包内
 
 | 本地文件（`aarch64/Lede2512/syncthing/`） | 覆盖到 | 作用 |
 | --- | --- | --- |
 | `syncthing-bin.mk` | `feeds/packages/utils/syncthing/Makefile` | 改为下载官方 linux-arm64 预编译包，不编 Go 源码 |
-| `syncthing.init` | 同上包内 `files/syncthing.init` | 极简 procd 启动脚本，含挂载点校验 |
+| `syncthing.init` | 同上包内 `files/syncthing.init` | 极简 procd 启动脚本，含挂载点校验 + 有限等待 |
 | `syncthing.conf` | 同上包内 `files/syncthing.conf` | 默认 UCI：`enabled=1` / `home=/mnt/sda1/Syncthing` / GUI 8586 |
+| `99-syncthing` | 同上包内 `files/99-syncthing`（新增，非覆盖） | Block 热插拔钩子，安装到 `/etc/hotplug.d/block/`，盘挂上后自动拉起 |
 
-三个 `cp` 都在 `2512diy-part2.sh` 末尾（`feeds install -a` 之后）。原 Makefile 会先备份成
-`Makefile.feed.bak`。
+四个 `cp` 都在 `2512diy-part2.sh` 末尾（`feeds install -a` 之后）。原 Makefile 会先备份成
+`Makefile.feed.bak`。`99-syncthing` 每次编译都无条件覆盖，因为它没有版本概念，改了就生效。
 
 效果：**不再构建 `golang/host`**（省 8~15 分钟），opkg 里版本号是真实的 2.x，
 LuCI「软件包」页不再显示 1.24.0，也就不用再 `opkg flag hold`。
@@ -325,34 +326,47 @@ hash 不匹配，不会带着坏文件往下走。
 
 ### A.4 磁盘挂载保护（重点）
 
-`syncthing.init` 在 `start_service()` 里先校验 `home` 所在挂载点：
+`syncthing.init` 在 `start_service()` 里先校验 `home` 所在挂载点，**先等 20 秒再放弃**：
 
 ```sh
 case "$home" in
 /mnt/*)
 	mp=$(echo "$home" | cut -d/ -f1-3)
+	_waited=0
+	while [ "$_waited" -lt 10 ]; do
+		grep -q " $mp " /proc/mounts && break
+		sleep 2
+		_waited=$((_waited + 1))
+	done
 	if ! grep -q " $mp " /proc/mounts; then
-		logger -t syncthing "挂载点 $mp 未挂载，拒绝启动（避免生成新 Device ID）"
-		echo "syncthing: 挂载点 $mp 未挂载，拒绝启动" >&2
+		logger -t syncthing "等待 20 秒后 $mp 仍未挂载，拒绝启动（避免生成新 Device ID）"
 		return 1
 	fi
 	;;
 esac
 ```
 
+（上面是节选，实际文件里还有首轮/就绪后的日志行。）
+
 **为什么必须这么做**：`home` 指向外接盘上的目录，盘没挂上时那个路径只是个空目录。
 Syncthing 会在 rootfs（eMMC）里凭空创建 home、生成一套全新证书，Device ID 随之漂移，
 已配对设备全部失效，同步数据也写进 eMMC。本机历史上已因此漂移过三次。
 
-**盘确实没挂上时怎么恢复**：开机顺序不受控，外接盘有可能晚于 `START=90` 才挂上。
-确认盘已挂载后，手动重启一次服务即可：
+**盘确实没挂上时会怎样**：等满 20 秒仍未挂载 → 拒绝启动，syslog 留一条记录。
+
+这时不用管它：盘一旦挂上，`/etc/hotplug.d/block/99-syncthing` 会被触发，检测到
+「挂载点已就绪 + 进程不存在」后自动执行 `/etc/init.d/syncthing start`。运行中拔插硬盘
+同样适用，插回来就自动恢复。
+
+手动 restart 只在钩子没生效时兜底（例如钩子文件被覆盖、或你手工改了 UCI）：
 
 ```sh
 mount | grep sda1                      # 先确认 /mnt/sda1 已挂载
+pidof syncthing                        # 空输出说明确实没在跑
 /etc/init.d/syncthing restart
 ```
 
-服务被拒绝启动时 syslog 里会有一条 `挂载点 /mnt/sda1 未挂载，拒绝启动`，
+服务被拒绝启动时 syslog 里会有一条 `等待 20 秒后 /mnt/sda1 仍未挂载，拒绝启动`，
 用 `logread | grep -i syncthing` 能看到。
 
 ### A.5 全新刷机与 sysupgrade 的差别
@@ -362,7 +376,8 @@ mount | grep sda1                      # 先确认 /mnt/sda1 已挂载
 - **sysupgrade**（保留配置）：沿用设备上已有的 `home` / `gui_address` / `enabled`，
   A.2 里的默认值不生效；
 - **全新刷机 / 恢复出厂**：用 A.2 的默认值，`enabled=1`，开机即尝试启动。
-  若此时外接盘还没插或还没挂上，服务会拒绝启动 —— 按 A.4 的方法手动 restart。
+  若此时外接盘还没插或还没挂上，init 等 20 秒后放弃 —— 之后插盘或挂载完成时，
+  A.2 的热插拔钩子会自动拉起，不需要手动 restart。
 
 ### A.6 和 `syncthing-upgrade.sh` 的关系
 
@@ -579,6 +594,7 @@ aarch64/Lede2512/
     syncthing-bin.mk      替换 Makefile：改用官方预编译二进制，不编 Go 源码
     syncthing.init        替换 init：极简 procd 版 + home 挂载点校验
     syncthing.conf        替换默认 UCI：enabled=1 / home=/mnt/sda1/Syncthing
+    99-syncthing          Block 热插拔钩子：盘挂上后自动拉起服务（见「补充 A」）
 aarch64/scripts/          【GitHub 编译必须传】
   gen_config.py           .config 生成器（插件清单 + 设备参数 + 校验）
   build_plugins_cfg.py    plugins.cfg 生成器（不带参数 = 一键重建）

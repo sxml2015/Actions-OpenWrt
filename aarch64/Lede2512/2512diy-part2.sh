@@ -138,49 +138,24 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# tuic-client：上游已自己升到 2.1.0（2026-12-02，helloworld dev，e2ed8924），
-#   1.7.2 下载 404 已在上游修好，本段不再强制升版到 2.0.0（2026-12-05 撤掉，
-#   登记见 upstream-pins-helloworld.conf 的 tuic-client-version）。
-#   注意：只撤升版，删作废补丁那段要留着——上游 2.1.0 包里仍带着
-#   001-Fix-rust-stable-build.patch（改 tuic-client/src/main.rs，v2 里已无此文件），
-#   不删第 17 步会直接失败（见下方删补丁段）。
-#   另：passwall 生成的 tuic 配置里 TLS 参数在 v2 里挪到了 [tls]，
-#   升到 2.1.0 后要实测 TUIC 节点能不能连上；不兼容再调 passwall 的生成模板。
+# 【临时补丁】删掉 helloworld 自带的作废补丁 001-Fix-rust-stable-build.patch
+#   背景：feeds.conf.default 里 helloworld 是启用的（默认分支 dev），dev 的
+#     tuic-client 已升到 2.1.0，源码目录从 tuic-client/ 搬到 crates/tuic-client/。
+#   现象（2026-12-01 起）：编译时
+#     Applying ./patches/001-Fix-rust-stable-build.patch
+#     can't find file to patch at input line 3
+#     ERROR: package/feeds/helloworld/tuic-client failed to build.
+#   原因：该补丁只针对 tuic-client/src/main.rs（删开头两行 #![feature(ip)]），
+#     而 2.1.0 里这个路径不存在，且 main.rs 开头本来就没有那两行。
+#   所以删掉补丁等于没删，风险为零。
+#   判定依据：2026-12-06 实测 tuic v2.1.0 里
+#     tuic-client/src/main.rs -> 404，crates/tuic-client/src/main.rs -> 200。
 # ---------------------------------------------------------------------------
-for d in feeds/helloworld/tuic-client package/tuic-client; do
-  [ -f "$d/Makefile" ] || continue
-  # package 那份若是 main 分支的老版预编译 Makefile（无顶层 PKG_HASH，
-  # PKG_VERSION 还是 1.0.0，下的是 EAimTY 预编译二进制），与 feeds 的 dev
-  # 源码版不一致，直接删掉，免得以后误用；编译用的是 feeds 那份。
-  # （helloworld 默认分支是 dev，part2 克隆用的 -b main 是旧分支。）
-  if [ "$d" = "package/tuic-client" ] && ! grep -q '^PKG_HASH:=' "$d/Makefile"; then
-    echo "[part2] tuic-client：$d 是 main 分支旧版预编译包，已删除，改用 feeds 那份"
-    rm -rf "$d"
-    continue
-  fi
-  echo "[part2] tuic-client：用上游版本 $(grep '^PKG_VERSION:=' "$d/Makefile" | cut -d= -f2)：$d/Makefile"
-done
-
-# v2.0.0 的补丁 001-Fix-rust-stable-build.patch 已作废，必须删掉，否则
-# 第 17 步直接失败（2026-12-02 run 46629676538 N1 第四次连续失败就是它）：
-#   Applying ./patches/001-Fix-rust-stable-build.patch
-#   can't find file to patch at input line 3
-#   Patch failed!  Please fix ./patches/001-Fix-rust-stable-build.patch!
-#   ERROR: package/feeds/helloworld/tuic-client failed to build.
-# 原因有两层：
-#   1) 补丁要改 tuic-client/src/main.rs，v2.0.0 把 crate 搬到
-#      crates/tuic-client/，这条路径已不存在；
-#   2) 补丁本身在 v2 里已无事可做——它只删 main.rs 开头的
-#      #![feature(ip)] 两行（让源码能在 stable Rust 下编），而 v2.0.0
-#      的 main.rs 开头根本没有这行（上游自己删了）。
-# 所以删补丁等于没删，风险低。将来 helloworld 上游自己升到 2.0.0 或改了
-# 补丁，自检报「上游已改动」时按 upstream-pins-helloworld.conf 的
-# 「修好后怎么处理」把本段（含删补丁）一起撤掉。
 for d in feeds/helloworld/tuic-client package/tuic-client; do
   p="$d/patches/001-Fix-rust-stable-build.patch"
   if [ -f "$p" ]; then
     rm -f "$p"
-    echo "[part2] tuic-client：已删作废补丁 $p（v2.0.0 不再需要）"
+    echo "[part2] tuic-client：已删作废补丁 $p（v2 源码路径已变，该补丁无事可做）"
   fi
 done
 
@@ -350,6 +325,26 @@ find package/*/ -maxdepth 2 -path "*/Makefile" | xargs -i sed -i 's/PKG_SOURCE_U
 #------------------------------------------------------------------------------
 if [ -f "$HERE/../scripts/clone_thirdparty.sh" ]; then
     bash "$HERE/../scripts/clone_thirdparty.sh" || echo "[part2] !! clone_thirdparty.sh 返回非 0"
+fi
+
+#------------------------------------------------------------------------------
+# luci-app-folder-backup：兜底补 root/ 下脚本的执行权限
+#   背景：luci.mk 用 `cp -pR ./root/* $(1)/` 安装，会原样保留权限位。
+#   2026-12-06 插件仓库里这 4 个文件曾经是 100644：
+#     root/etc/init.d/folder-backup、root/etc/uci-defaults/luci-folder-backup、
+#     root/usr/bin/folder-backup.sh、root/usr/bin/folder-backup-cron.sh
+#   结果装到设备上不可执行：开机 /etc/rc.d/S99folder-backup 启动失败，
+#   cron 直接调 /usr/bin/folder-backup.sh 报 Permission denied。
+#   同日已在插件仓库改成 100755 并推送（提交 c765f79）。
+#   本段保留作保险：用 GitHub 网页 Upload 上传文件会再次把它变回 100644。
+#   如果哪天确认不再用网页上传，本段可以删掉。
+#------------------------------------------------------------------------------
+FBDIR="package/luci-app-folder-backup"
+if [ -d "$FBDIR/root" ]; then
+    for p in "$FBDIR"/root/etc/init.d/* "$FBDIR"/root/etc/uci-defaults/* "$FBDIR"/root/usr/bin/*.sh; do
+        [ -f "$p" ] && chmod 0755 "$p"
+    done
+    echo "[part2] luci-app-folder-backup：root/ 下脚本已补 0755（兜底，插件仓库已修）"
 fi
 
 #------------------------------------------------------------------------------
@@ -552,6 +547,10 @@ else
         cp -f "$ST_SRC/syncthing.init" "$ST_DIR/files/syncthing.init"
         echo "[part2] 已写入极简 init：/etc/init.d/syncthing（含 home 挂载点校验）"
     fi
+
+    # ---- 1b) 热插拔钩子：挂载晚于 S90 时自动拉起 ----
+    cp -f "$ST_SRC/99-syncthing" "$ST_DIR/files/99-syncthing"
+    echo "[part2] 已写入 Syncthing 热插拔钩子：/etc/hotplug.d/block/99-syncthing"
 
     # ---- 2) 默认 UCI 配置 ----
     cp -f "$ST_SRC/syncthing.conf" "$ST_DIR/files/syncthing.conf"

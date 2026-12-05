@@ -87,6 +87,12 @@ define Package/syncthing/install
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(CURDIR)/files/syncthing.init $(1)/etc/init.d/syncthing
 
+	# 2026-12-06 热插拔自动拉起：卡的挂载晚于 S90 时，init 会拒绝启动，
+	#   此时 procd 无实例可 respawn，服务永久停在"未运行"。block 挂载完成后
+	#   由本钩子检测挂载点并 start。编号 99 排在 block 自身脚本之后。
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/block
+	$(INSTALL_BIN) $(CURDIR)/files/99-syncthing $(1)/etc/hotplug.d/block/99-syncthing
+
 	$(INSTALL_DIR) $(1)/etc/sysctl.d
 	-$(INSTALL_BIN) $(CURDIR)/files/syncthing-sysctl.conf $(1)/etc/sysctl.d/90-syncthing-inotify.conf
 endef

@@ -65,13 +65,31 @@ start_service() {
 
 	# ---- 关键保护：home 在挂载点上，必须确认磁盘已挂载 ----
 	# 未挂载就启动会在 rootfs 上重建 home 与新证书，Device ID 随之漂移。
+	#
+	# 2026-12-06 增加有限等待：USB 枚举、NTFS 模块加载、block 挂载都可能晚于
+	#   S90（实测同一台机器曾晚到 S90 之后 5 秒）。原来"查一次就 return 1"，
+	#   且 procd 此时还没有实例可 respawn，于是服务永久停在"未运行"，只能手动
+	#   restart。现在每 2 秒查一次、最多等 20 秒；盘已就绪时第一轮就通过，
+	#   几乎不增加开机时间。20 秒仍未挂上则照旧拒绝（保护 Device ID 优先）。
 	case "$home" in
 	/mnt/*)
 		mp=$(echo "$home" | cut -d/ -f1-3)
+		_waited=0
+		while [ "$_waited" -lt 10 ]; do
+			grep -q " $mp " /proc/mounts && break
+			if [ "$_waited" -eq 0 ]; then
+				logger -t syncthing "挂载点 $mp 尚未就绪，最多等待 20 秒"
+			fi
+			sleep 2
+			_waited=$((_waited + 1))
+		done
 		if ! grep -q " $mp " /proc/mounts; then
-			logger -t syncthing "挂载点 $mp 未挂载，拒绝启动（避免生成新 Device ID）"
+			logger -t syncthing "等待 20 秒后 $mp 仍未挂载，拒绝启动（避免生成新 Device ID）"
 			echo "syncthing: 挂载点 $mp 未挂载，拒绝启动" >&2
 			return 1
+		fi
+		if [ "$_waited" -gt 0 ]; then
+			logger -t syncthing "等待 $((_waited * 2)) 秒后已就绪，继续启动"
 		fi
 		;;
 	esac

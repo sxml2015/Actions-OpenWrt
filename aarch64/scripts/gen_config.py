@@ -39,9 +39,13 @@ DEVICES = {
     "n1": {
         "label": "Phicomm N1 (s905d)",
         "short": "N1",
-        # S905D 是 Cortex-A53，实测 /proc/cpuinfo 带 aes pmull sha1 sha2，
-        # 所以开 -march=armv8-a+crypto 安全；-mtune=cortex-a53 按 A53 流水线排布。
-        # 之前是 -mcpu=generic（通用 fallback，不开加密指令），已换。
+        # S905D 是 4x Cortex-A53。
+        # 设备上 /proc/cpuinfo 的 Features 含 aes pmull sha1 sha2（该行来自硬件
+        # 寄存器 ID_AA64ISAR0_EL1，不是内核配置项），所以这颗芯片实现了 crypto
+        # 扩展，-march 带 +crypto 可以安全使用。
+        # GCC 文档：crypto 蕴含 aes（aes 含 pmull）与 sha2，正好对应上面四个
+        # HWCAP；不含 crc/sha3/sm4（后两者需 armv8.2+，A53 没有）。
+        # -mtune=cortex-a53 只按 A53 流水线做指令调度，不改变指令集。
         "opt": "-Os -pipe -march=armv8-a+crypto -mtune=cortex-a53",
     },
     "x96": {
