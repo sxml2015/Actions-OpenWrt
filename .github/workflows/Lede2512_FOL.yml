@@ -208,19 +208,16 @@ jobs:
         echo "DATE=$(date "+%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
         echo "DATE1=$(date "+%Y-%m-%d")" >> $GITHUB_ENV
 
-    # 缓存按设备分开，避免两种编译参数互相污染
-    # 钉 SHA（2026-11-13）：原来跟 @main，上游一改就影响构建且无法审计。
-    #   对应 stupidloud/cachewrtbuild 的 main 分支 2026-05-10 提交。
-    #   升级办法：查 /repos/stupidloud/cachewrtbuild/commits/main 的 sha，替换此处。
-    - name: 缓存加速
-      uses: stupidloud/cachewrtbuild@b729f807837dbc3455d02fd35192660d9b662121
-      with:
-        mixkey: '${{ matrix.tag }}'
-        ccache: true
-        skip: false
-        toolchain: true
-        clean: false
-        prefix: ${{ github.workspace }}/openwrt
+    # 缓存动作已删除（2026-12-07）
+    #   原来这里是 stupidloud/cachewrtbuild（钉 b729f807…2026-05-10），
+    #   ccache: true / toolchain: true，按设备 mixkey 缓存 build_dir + toolchain。
+    #   删除原因：编译步开头有
+    #     rm -rf build_dir staging_dir tmp && make clean
+    #   缓存恢复的内容会立刻被清掉，从头到尾都是全量编译，缓存从未真正生效；
+    #   而且该动作只在 job 成功后才保存，前几次都超时失败 → 缓存始终为空。
+    #   现在只做纯开销（拉取/打包上传几 GB，约 1~2 分钟），且让耗时不可预测。
+    #   恢复办法：git show 5180492 -- .github/workflows/Lede2512_FOL.yml 取回原 step；
+    #   若要启用增量，必须同时删掉编译步的 rm -rf 与 make clean。
 
     - name: 加载自定义配置
       run: |
