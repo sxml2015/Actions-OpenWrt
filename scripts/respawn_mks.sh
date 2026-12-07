@@ -13,7 +13,14 @@ done
 #sync the kernel version
 #  -printf '%f' 只输出文件名，避免 awk 依赖目录层级（用相对路径时 $2..$6 会错位）
 KV=$(find /opt/kernel/ -name "boot*+o.tar.gz" -printf '%f\n' | head -1 | awk -F '[-.]' '{print $2"."$3"."$4"-"$5"-"$6}')
-KPPV=$(find /opt/kernel/ -name "boot*+.tar.gz" -printf '%f\n' | head -1 | awk -F '[-.]' '{print $2"."$3"."$4"-"$5"-"$6}')
+# 2026.12.07 修正：boot*+.tar.gz 同时匹配「带 o」与「不带 o」的包（+o 也含 +），
+#   head -1 取哪个取决于文件系统目录顺序，导致 plus 版内核在 6.12/6.18 之间随机。
+#   Files 标签里两套内核并存时必现。改为排除 +o，只取不带 o 的那套（95+）。
+KPPV=$(find /opt/kernel/ -name "boot*+.tar.gz" ! -name "boot*+o.tar.gz" -printf '%f\n' | head -1 | awk -F '[-.]' '{print $2"."$3"."$4"-"$5"-"$6}')
+
+# 只上传了一套内核时回退，避免整轮打包直接失败
+[ -z "$KPPV" ] && KPPV="$KV" && echo "[respawn] 警告：未找到不带 o 的内核包，plus 回退为 $KV"
+[ -z "$KV" ] && KV="$KPPV" && echo "[respawn] 警告：未找到 +o 内核包，basic 回退为 $KPPV"
 
 if [ -z "$KV" ] || [ -z "$KPPV" ]; then
     echo "!! 无法从 /opt/kernel 解析内核版本号，停止打包"
