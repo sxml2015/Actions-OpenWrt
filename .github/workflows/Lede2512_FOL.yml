@@ -277,10 +277,46 @@ jobs:
         #   两次都是并行段全白等。既然并行必卡，取消并行轮，直接单线程一轮。
         #   仍未下完的包交给编译阶段按需重下，不阻塞整个 job。
         # ------------------------------------------------------------------
+        # ------------------------------------------------------------------
+        # 2026.12.08 追加：dl/ 停滞看门狗
+        #   `timeout 40m` 只是总预算，挡不住「前面正常下载、最后一个源卡住、
+        #   剩余时间全白等」——run 48072054843 就是 14:18 起卡在 vim-8.2，
+        #   一路空等到 14:24 才被杀。这里每 15s 比对一次 dl/ 指纹（mtime +
+        #   大小 + 路径），连续 240s 无变化即提前结束，把白等时间还给编译。
+        #   正常下载时 dl/ 一直在变，不会误杀；缺包仍由编译阶段按需重下。
+        #   40m 硬上限保留不变，两条退出条件谁先到算谁。
+        # ------------------------------------------------------------------
+        DL_STALE_SEC=240
+        DL_POLL_SEC=15
+        DL_STALE_KILL=0
+        dl_fingerprint() {
+            find dl -maxdepth 2 -printf '%T@ %s %y %p\n' 2>/dev/null | sort
+        }
         set +e
-        timeout 40m make download -j1 -k
+        timeout 40m make download -j1 -k &
+        DL_PID=$!
+        _last_fp="$(dl_fingerprint)"
+        _idle_sec=0
+        while kill -0 "$DL_PID" 2>/dev/null; do
+            sleep "$DL_POLL_SEC"
+            _now_fp="$(dl_fingerprint)"
+            if [ "$_now_fp" = "$_last_fp" ]; then
+                _idle_sec=$((_idle_sec + DL_POLL_SEC))
+            else
+                _idle_sec=0
+                _last_fp="$_now_fp"
+            fi
+            if [ "$_idle_sec" -ge "$DL_STALE_SEC" ]; then
+                echo "::warning::dl/ 连续 ${DL_STALE_SEC}s 无变化，提前结束下载（疑似卡在单个源）"
+                DL_STALE_KILL=1
+                kill "$DL_PID" 2>/dev/null
+                break
+            fi
+        done
+        wait "$DL_PID"
         rc=$?
         if [ $rc -ne 0 ]; then
+          [ "$DL_STALE_KILL" -eq 1 ] && echo "::warning::本次由 dl/ 停滞看门狗提前结束（非 40m 硬超时）。"
           echo "::warning::仍有包未下载完成（rc=$rc）。缺包会在编译阶段按需重下。"
           echo "---------- dl 目录最近变化的 8 项（供下次定位卡点） ----------"
           ls -lt dl 2>/dev/null | head -9 || true
@@ -306,6 +342,16 @@ jobs:
           echo "::error::找不到 openwrt/.config，make defconfig 未成功执行"
           exit 1
         fi
+        echo "===== netguard 诊断（make defconfig 之后） ====="
+        echo "-- [1] Kconfig 符号是否生成 --"
+        grep -n 'PACKAGE_luci-app-netguard' tmp/.config-package.in 2>/dev/null || echo "  !! 符号未生成：tmp/.config-package.in 中无 PACKAGE_luci-app-netguard"
+        echo "-- [2] .config 中该符号的实际状态 --"
+        grep -n 'CONFIG_PACKAGE_luci-app-netguard' .config || echo "  !! .config 中完全没有该符号"
+        echo "-- [3] feed 索引 --"
+        grep -n 'luci-app-netguard' feeds/netguard.index 2>/dev/null | head -3 || echo "  !! feed 索引中无 netguard"
+        echo "-- [4] 包软链 --"
+        ls -l package/feeds/netguard/luci-app-netguard 2>/dev/null || echo "  !! 软链不存在"
+        echo "===== 诊断结束 ====="
         python3 "$GITHUB_WORKSPACE/$GEN_CONFIG" \
           --plugins "$GITHUB_WORKSPACE/$PLUGINS_CFG" \
           --verify .config \
