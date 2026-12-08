@@ -358,6 +358,30 @@ fi
 ./scripts/feeds install -a
 
 #------------------------------------------------------------------------------
+# netguard feed 扫描锚点（2026-12-08）
+#   OpenWrt 的 include/scan.mk 靠下面这条命令决定哪些 Makefile 进 feed 索引：
+#     find -L $(SCAN_DIR) ... -name Makefile | xargs grep -aHE 'call (Build...)
+#   sxml2015/luci-app-netguard 的 Makefile 末尾只有 `include $(LUCI_MK)`，
+#   没有字面的 `call BuildPackage`，于是 feeds/netguard.index 为空、
+#   feeds install 装不进去、make defconfig 里没有 CONFIG_PACKAGE_luci-app-netguard，
+#   插件清单严格校验直接中止编译。
+#   标准 luci 应用都在 Makefile 末尾留一行注释当扫描锚点，这里补同样的行。
+#   feeds install 读的是 update 阶段生成的 .index，所以补锚点后必须用
+#   `feeds update -i`（只重建索引、不重新克隆）刷新索引，再重装本 feed。
+#------------------------------------------------------------------------------
+NG_MK="feeds/netguard/luci-app-netguard/Makefile"
+if [ ! -f "$NG_MK" ]; then
+    echo "[part2] !! netguard Makefile 不存在，无法补锚点：$NG_MK"
+elif grep -q 'call BuildPackage' "$NG_MK"; then
+    echo "[part2] netguard 已含 BuildPackage 扫描锚点，跳过"
+else
+    printf '\n# call BuildPackage - OpenWrt buildroot signature\n' >> "$NG_MK"
+    echo "[part2] 已为 netguard 补 BuildPackage 扫描锚点"
+    ./scripts/feeds update -i netguard || echo "[part2] !! netguard 索引重建失败"
+    ./scripts/feeds install -a -p netguard || echo "[part2] !! netguard 重装失败"
+fi
+
+#------------------------------------------------------------------------------
 # libcryptopp 编译问题：在 Makefile 里显式指定编译器
 #   注意：真实 Makefile 是 "include $(INCLUDE_DIR)/package.mk"（include 后有空格）
 #   用 $(TARGET_CROSS) 而非硬编码前缀；带存在性判断 + 幂等判断
@@ -574,38 +598,7 @@ else
     fi
 fi
 
-#==============================================================================
-# 2026-11-06 FileBrowser：同名包排雷（校验 + 兜底）
 #------------------------------------------------------------------------------
-# 界面、二进制包、默认配置、procd 启动脚本全部在独立 feed：
-#   https://github.com/sxml2015/Actions-OpenWrt-FileBrowser
-#
-# 问题：coolsnowwolf/luci 的 openwrt-25.12 分支自带同名包 luci-app-filebrowser
-# （stokito 的 JS 版文件管理器）。scripts/feeds 对同名源包「先出现者胜」，
-# 追加在末尾的本 feed 会被静默跳过，固件里装成别人的包。
-# part1 已把本 feed 放到 feeds.conf 第一行；这里再兜底一次：
-#   1) 清掉 luci feed 的同名包链接（含 i18n 子包），避免 Kconfig 同名符号打架；
-#   2) 本 feed 的包没链接上就补建。
-# 本块在 feeds install 之后、make defconfig 之前执行，改链接仍然有效。
-#==============================================================================
-FB_APP=feeds/filebrowser/luci-app-filebrowser
-
-if [ ! -d "$FB_APP" ]; then
-    echo "[part2] !! FileBrowser：未找到 $FB_APP（feeds update 没拉到本 feed）"
-else
-    for p in package/feeds/luci/luci-app-filebrowser \
-             package/feeds/luci/luci-i18n-filebrowser-*; do
-        if [ -e "$p" ] || [ -L "$p" ]; then
-            rm -rf "$p"
-            echo "[part2] FileBrowser：已移除 luci feed 的同名包 $p"
-        fi
-    done
-
-    if [ ! -e package/feeds/filebrowser/luci-app-filebrowser ]; then
-        mkdir -p package/feeds/filebrowser
-        ln -sfn ../../../$FB_APP package/feeds/filebrowser/luci-app-filebrowser
-        echo "[part2] FileBrowser：补建链接 package/feeds/filebrowser/luci-app-filebrowser"
-    fi
-
-    echo "[part2] FileBrowser：使用 $FB_APP"
-fi
+# FileBrowser 独立 feed 已下线（feeds.conf 与 part1 接线均已移除），
+# 原先在此处的同名包排雷/兜底代码一并删除，避免每次编译打无效告警。
+#------------------------------------------------------------------------------
