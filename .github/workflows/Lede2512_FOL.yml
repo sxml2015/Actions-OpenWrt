@@ -345,6 +345,8 @@ jobs:
         echo "===== netguard 诊断（make defconfig 之后） ====="
         echo "-- [1] Kconfig 符号是否生成 --"
         grep -n 'PACKAGE_luci-app-netguard' tmp/.config-package.in 2>/dev/null || echo "  !! 符号未生成：tmp/.config-package.in 中无 PACKAGE_luci-app-netguard"
+        echo "-- [1b] Kconfig 项定义（含 depends on，根因所在） --"
+        grep -A 12 -E '^[[:space:]]*config[[:space:]]+PACKAGE_luci-app-netguard[[:space:]]*$' tmp/.config-package.in 2>/dev/null || echo "  !! 取不到 Kconfig 项定义"
         echo "-- [2] .config 中该符号的实际状态 --"
         grep -n 'CONFIG_PACKAGE_luci-app-netguard' .config || echo "  !! .config 中完全没有该符号"
         echo "-- [3] feed 索引 --"
