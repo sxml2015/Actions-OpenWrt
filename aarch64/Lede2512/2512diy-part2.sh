@@ -358,30 +358,6 @@ fi
 ./scripts/feeds install -a
 
 #------------------------------------------------------------------------------
-# netguard feed 扫描锚点（2026-12-08）
-#   OpenWrt 的 include/scan.mk 靠下面这条命令决定哪些 Makefile 进 feed 索引：
-#     find -L $(SCAN_DIR) ... -name Makefile | xargs grep -aHE 'call (Build...)
-#   sxml2015/luci-app-netguard 的 Makefile 末尾只有 `include $(LUCI_MK)`，
-#   没有字面的 `call BuildPackage`，于是 feeds/netguard.index 为空、
-#   feeds install 装不进去、make defconfig 里没有 CONFIG_PACKAGE_luci-app-netguard，
-#   插件清单严格校验直接中止编译。
-#   标准 luci 应用都在 Makefile 末尾留一行注释当扫描锚点，这里补同样的行。
-#   feeds install 读的是 update 阶段生成的 .index，所以补锚点后必须用
-#   `feeds update -i`（只重建索引、不重新克隆）刷新索引，再重装本 feed。
-#------------------------------------------------------------------------------
-NG_MK="feeds/netguard/luci-app-netguard/Makefile"
-if [ ! -f "$NG_MK" ]; then
-    echo "[part2] !! netguard Makefile 不存在，无法补锚点：$NG_MK"
-elif grep -q 'call BuildPackage' "$NG_MK"; then
-    echo "[part2] netguard 已含 BuildPackage 扫描锚点，跳过"
-else
-    printf '\n# call BuildPackage - OpenWrt buildroot signature\n' >> "$NG_MK"
-    echo "[part2] 已为 netguard 补 BuildPackage 扫描锚点"
-    ./scripts/feeds update -i netguard || echo "[part2] !! netguard 索引重建失败"
-    ./scripts/feeds install -a -p netguard || echo "[part2] !! netguard 重装失败"
-fi
-
-#------------------------------------------------------------------------------
 # libcryptopp 编译问题：在 Makefile 里显式指定编译器
 #   注意：真实 Makefile 是 "include $(INCLUDE_DIR)/package.mk"（include 后有空格）
 #   用 $(TARGET_CROSS) 而非硬编码前缀；带存在性判断 + 幂等判断

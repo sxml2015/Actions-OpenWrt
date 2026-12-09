@@ -342,18 +342,6 @@ jobs:
           echo "::error::找不到 openwrt/.config，make defconfig 未成功执行"
           exit 1
         fi
-        echo "===== netguard 诊断（make defconfig 之后） ====="
-        echo "-- [1] Kconfig 符号是否生成 --"
-        grep -n 'PACKAGE_luci-app-netguard' tmp/.config-package.in 2>/dev/null || echo "  !! 符号未生成：tmp/.config-package.in 中无 PACKAGE_luci-app-netguard"
-        echo "-- [1b] Kconfig 项定义（含 depends on，根因所在） --"
-        grep -A 12 -E '^[[:space:]]*config[[:space:]]+PACKAGE_luci-app-netguard[[:space:]]*$' tmp/.config-package.in 2>/dev/null || echo "  !! 取不到 Kconfig 项定义"
-        echo "-- [2] .config 中该符号的实际状态 --"
-        grep -n 'CONFIG_PACKAGE_luci-app-netguard' .config || echo "  !! .config 中完全没有该符号"
-        echo "-- [3] feed 索引 --"
-        grep -n 'luci-app-netguard' feeds/netguard.index 2>/dev/null | head -3 || echo "  !! feed 索引中无 netguard"
-        echo "-- [4] 包软链 --"
-        ls -l package/feeds/netguard/luci-app-netguard 2>/dev/null || echo "  !! 软链不存在"
-        echo "===== 诊断结束 ====="
         python3 "$GITHUB_WORKSPACE/$GEN_CONFIG" \
           --plugins "$GITHUB_WORKSPACE/$PLUGINS_CFG" \
           --verify .config \
