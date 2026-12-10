@@ -184,6 +184,10 @@ if tp_block passwall-packages; then
   echo "[part2] 克隆 openwrt-passwall-packages"
   # 克隆openwrt-passwall仓库
   git clone --depth=1 https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git
+  # 2026-12-10：优先使用 PassWall 官方配套仓库里的 xray-core 与 geoview（已关闭 helloworld 二次克隆），
+  # tp_cp 自带存在性检查，即使上游目录变更也会安全跳过并由 feeds 版本兜底。
+  tp_cp openwrt-passwall-packages/xray-core package/xray-core
+  tp_cp openwrt-passwall-packages/geoview package/geoview
   #tp_cp openwrt-passwall-packages/brook package/brook
   #tp_cp openwrt-passwall-packages/ssocks package/ssocks
   tp_cp openwrt-passwall-packages/simple-obfs package/simple-obfs
@@ -354,7 +358,9 @@ if [ -f "$HERE/thirdparty.sh" ]; then
     bash "$HERE/thirdparty.sh" || echo "[part2] !! thirdparty.sh 返回非 0"
 fi
 
-./scripts/feeds update -a
+# 2026-12-10：前面工作流已经运行过全量 feeds update -a，此处用 -i 仅基于本地已有源
+# 重新生成索引并安装新包，避免重复联网拉取 6 个远端仓库并防止覆盖前文替换的 smartdns/ttyd。
+./scripts/feeds update -i
 ./scripts/feeds install -a
 
 #------------------------------------------------------------------------------

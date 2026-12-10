@@ -54,8 +54,8 @@ DEVICES = {
         # S905X3 是 4x Cortex-A55（不是 A53）。
         # -march 保持不变（armv8-a+crypto，决定兼容性下限）；
         # -mtune=cortex-a55 只影响指令调度，不改变指令集，所以不降低兼容性。
-        # 末尾那个空格是原有约定，保留。
-        "opt": "-Os -pipe -march=armv8-a+crypto -mtune=cortex-a55 ",
+        # 2026-12-10：移除末尾多余空格，保持参数格式规范。
+        "opt": "-Os -pipe -march=armv8-a+crypto -mtune=cortex-a55",
     },
 }
 

@@ -68,36 +68,17 @@ jobs:
     - name: 准备
       uses: actions/checkout@v4
 
-    - name: 部署编译环境
+    - name: 部署打包环境
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
         sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc
         sudo -E apt-get -qq update
-        #sudo -E apt-get -qq install $(curl -fsSL git.io/depends-ubuntu-2004)
-        if ! sudo -E apt-get -qq install $(curl -fsSL https://tinyurl.com/ubuntu2204-make-openwrt); then
-          echo "!! 在线依赖清单获取失败，改用仓库自带的 depends-ubuntu-2204"
-          sudo -E apt-get -qq install $(cat $GITHUB_WORKSPACE/depends-ubuntu-2204)
-        fi
-        sudo -E apt-get -qq install rename
-        sudo -E apt-get -qq install pigz
-        sudo -E apt-get -qq install time
-        sudo -E apt-get -qq install sshpass
-        sudo -E apt-get -qq autoremove --purge
+        # 2026-12-10：打包阶段不再编译固件，移除冗余的外部 tinyurl 全量编译依赖脚本，
+        # 仅安装 openwrt_packit 镜像封装所需的轻量磁盘与压缩工具，可节省 2~4 分钟。
+        sudo -E apt-get -qq install btrfs-progs dosfstools parted uuid-runtime pigz rename time sshpass jq curl gawk
         sudo -E apt-get -qq clean
         sudo timedatectl set-timezone "$TZ"
-        sudo mkdir -p /workdir
-        sudo chown $USER:$GROUPS /workdir
-
-    - name: 克隆源代码
-      working-directory: /workdir
-      run: |
-        df -hT $PWD
-        git clone $REPO_URL -b $REPO_BRANCH openwrt
-        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
-        cd openwrt
-        useVersionInfo=$(git show -s --date=short --format="Author: %an<br/>date: %cd<br/>commit: %s<br/>commit hash: %H")
-        echo "useVersionInfo=$useVersionInfo" >> $GITHUB_ENV
         echo "DATE=$(date "+%Y-%m-%d %H:%M")" >> $GITHUB_ENV
         echo "DATE1=$(date "+%Y%m%d-%H%M")" >> $GITHUB_ENV
 
@@ -130,6 +111,17 @@ jobs:
         bash "$GITHUB_WORKSPACE/$DL_SH" "$BUILD_TAG" /opt/openwrt_packit "${{ github.repository }}"
         echo "---------- 待打包的 rootfs ----------"
         ls -la /opt/openwrt_packit/*.tar.gz
+        # 2026-12-10：优先从编译产物携带的 version.info 读取精确的源码版本记录，免克隆整棵 lede 树；
+        # 若打包对象是旧版 Release（暂无 version.info），则通过 GitHub API 秒级查询兜底。
+        useVersionInfo=""
+        if [ -f /opt/openwrt_packit/version.info ]; then
+          useVersionInfo="$(grep -m1 '^USE_VERSION_INFO=' /opt/openwrt_packit/version.info 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)"
+        fi
+        if [ -z "$useVersionInfo" ]; then
+          useVersionInfo="$(curl -fsSL "https://api.github.com/repos/coolsnowwolf/lede/commits/${REPO_BRANCH}" 2>/dev/null | \
+            jq -r '"Author: " + .commit.author.name + "<br/>date: " + (.commit.author.date | split("T")[0]) + "<br/>commit: " + (.commit.message | split("\n")[0]) + "<br/>commit hash: " + .sha' || true)"
+        fi
+        echo "useVersionInfo=$useVersionInfo" >> $GITHUB_ENV
 
     - name: 打包固件
       id: build

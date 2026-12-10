@@ -39,18 +39,19 @@
 # 处理，加白名单；若搜得到但没启用，那才是依赖问题，必须去修，不许加白名单。
 # ---------------------------------------------------------------------------
 
-# --- A. turboacc 全家（6 项）------------------------------------------------
+# --- A. turboacc 全家（已于 2026-12-10 在 plugins.cfg 设为 off，不再需要白名单） ---
 # coolsnowwolf/luci 的 openwrt-25.12 分支已不含 luci-app-turboacc（feeds install
 # 记录里没有它）。另外本平台是 armv8（armsr），shortcut-fe / fast-classifier
 # 这类硬件加速只支持 mips 与 arm32，即使补回源码也编不进。
 # 替代方案：软件流量分载直接用「网络 → 防火墙 → Flow Offloading」，
 # BBR 由内核 kmod 提供，都不需要这个插件。
-luci-app-turboacc
-luci-app-turboacc_INCLUDE_BBR_CCA
-luci-app-turboacc_INCLUDE_DNSFORWARDER
-luci-app-turboacc_INCLUDE_DNSPROXY
-luci-app-turboacc_INCLUDE_OFFLOADING
-luci-app-turboacc_INCLUDE_PDNSD
+# 2026-12-10：已在 plugins.cfg 追加区全部显式设为 off，下列豁免条目同步注释掉：
+# luci-app-turboacc
+# luci-app-turboacc_INCLUDE_BBR_CCA
+# luci-app-turboacc_INCLUDE_DNSFORWARDER
+# luci-app-turboacc_INCLUDE_DNSPROXY
+# luci-app-turboacc_INCLUDE_OFFLOADING
+# luci-app-turboacc_INCLUDE_PDNSD
 
 # --- B. wireguard 的旧界面包（2 项）-----------------------------------------
 # lede 早已把 luci-app-wireguard 并入 luci-proto-wireguard（清单第 243 行的
@@ -70,34 +71,30 @@ luci-lib-docker
 luci-proto-3x
 luci-proto-bonding
 
-# --- E. passwall / passwall2 已被删除的子选项（4 项）------------------------
-# 两个父包本次都成功启用（日志有 Installing package 'luci-app-passwall2'），
-# 但新版已把 SingBox / tuic / IPv6 NAT 改成按需自动依赖，不再提供这些开关，
-# 所以 defconfig 里没有这些符号。功能不受影响。
-luci-app-passwall2_INCLUDE_IPv6_Nat
-luci-app-passwall2_INCLUDE_SingBox
-luci-app-passwall2_INCLUDE_tuic_client
-luci-app-passwall_INCLUDE_tuic_client
+# --- E. passwall / passwall2 旧子选项（已于 2026-12-10 在 plugins.cfg 设为 off） ---
+# 两个父包本次都成功启用，但新版已把 SingBox / IPv6 NAT 改成自动选择，
+# 且独立 Rust 版 tuic-client 已不再编译（Sing-Box 原生支持 TUIC），故在 plugins.cfg 设为 off：
+# luci-app-passwall2_INCLUDE_IPv6_Nat
+# luci-app-passwall2_INCLUDE_SingBox
+# luci-app-passwall2_INCLUDE_tuic_client
+# luci-app-passwall_INCLUDE_tuic_client
 
-# --- F. ssr-plus 已被删除的子选项（3 项）------------------------------------
-# 同 E：父包 luci-app-ssr-plus 正常启用，但 DNS2SOCKS / DNSPROXY 这几个子选项
-# 在新版 helloworld 里已不存在（改用自动依赖）。
+# --- F. ssr-plus 已被删除的子选项（2 项）------------------------------------
+# 同 E：父包已关闭且旧子选项在新版 helloworld 里已不存在。
+# 2026-12-10：DNS2SOCKS_RUST 已在 plugins.cfg 追加区显式设为 off，从白名单移除。
 luci-app-ssr-plus_INCLUDE_DNS2SOCKS
-luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST
+# luci-app-ssr-plus_INCLUDE_DNS2SOCKS_RUST
 luci-app-ssr-plus_INCLUDE_DNSPROXY
 
-# --- G. 源码在 kenzok8/small 里，但 part2 没复制进来（3 项）-----------------
-# 2026-11-13 日志显示 part2 确实克隆了 small-package，但只 cp 了
-# brook / ssocks / pdnsd-alt / trojan-go / dns2tcp 五个目录（脚本第 100~104 行），
-# 这三个不在复制清单里，所以 package/ 下没有它们。
-# 想要的话在 2512diy-part2.sh 里加：
+# --- G. 源码在 kenzok8/small 里，但 part2 没复制进来（已于 2026-12-10 在 plugins.cfg 设为 off） ---
+# 2026-12-10：双机无蜂窝模组与多用户需求，已在 plugins.cfg 追加区将这 3 项设为 off，
+# 不再需要白名单豁免。如需恢复请参考下方原路径复制到 package/ 并改回 on：
 #     cp -rf small-package/luci-app-sms-tool package/luci-app-sms-tool
 #     cp -rf small-package/luci-app-ssr-mudb-server package/luci-app-ssr-mudb-server
 #     cp -rf small-package/luci-app-hypermodem package/luci-app-hypermodem
-# 然后把这四行从白名单删掉。hypermodem 还需要 qmodem feed（feeds.conf 里默认注释）。
-luci-app-sms-tool
-luci-app-ssr-mudb-server
-luci-app-hypermodem
+# luci-app-sms-tool
+# luci-app-ssr-mudb-server
+# luci-app-hypermodem
 
 # --- H. 已从 lede 移除（1 项）-----------------------------------------------
 # package/lean 下已无 luci-app-wrtbwmon（part2 第 39 行的 rm -rf 是旧版本残留，
