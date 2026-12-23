@@ -18,7 +18,7 @@
    - **OpenClash**：必须保留 `ruby`、`ruby-yaml` 及配套依赖。
    - **晶晨宝盒（`luci-app-amlogic`）与 DiskMan（`luci-app-diskman`）**：必须保留 `btrfs-progs`、`parted`、`e2fsprogs`、`resize2fs`、`dosfstools`、`blkid`、`lsblk`、`smartmontools`、`losetup`、`uuidgen`、`tar`、`pigz`、`gzip`、`unzip`、`pv`、`bash`、`jq`、`curl`。
    - **在用功能插件清单**：
-     - 系统菜单：`WireGuard`（`luci-proto-wireguard`）、`Netdata`、`ttyd`、磁盘管理（`diskman`）、定时重启（`autoreboot`）、释放内存（`ramfree`）、`Design` 主题配置（`luci-theme-design` + `luci-app-design-config`）。
+     - 系统菜单：`WireGuard`（`luci-proto-wireguard`）、`Netdata`、`ttyd`、磁盘管理（`diskman`）、定时重启（`autoreboot`）、释放内存（`ramfree`）、`Design` 主题配置（`luci-theme-design`，上游 PR #437 已内建原 `luci-app-design-config` 设置页）。
      - 插件服务：晶晨宝盒（`amlogic`）、`PassWall`、`PassWall 2`、`OpenClash`、`DDNS-GO`、`Folder Backup`（`luci-app-folder-backup`）、`SmartDNS`、`Watchcat`、`Dockerman`（`luci-app-dockerman`，非老版 `luci-app-docker`）、`UPnP`（`luci-app-upnp`）、`Syncthing`（预编译二进制加速版）、挂载 SMB 网络共享（`cifs-mount`）、网络共享（`samba4`）、上网时间控制（`luci-app-netguard`）。
 
 ---
@@ -29,12 +29,13 @@
 2. **保留双矩阵与双内核现状**：
    - `.github/workflows/Lede2512_FOL.yml` 保持 `N1`（`-mtune=cortex-a53`）与 `X96`（`-mtune=cortex-a55`）双矩阵并行编译。
    - 不擅自改动 Releases `Files` 标签中的内核文件，保留 `Flippy_Lede2512_X96.yml` / `Flippy_Lede2512_N1.yml` 中 `basic`（6.12 `+o`）+ `plus`（6.18 `+`）双内核打包配置。
-3. **禁止引入 Rust 编译链**：不要重新打开 `tuic-client`、`shadow-tls`、`dns2socks-rust`、`shadowsocks-rust-*` 或 `CONFIG_USE_LLVM_BUILD` / `CONFIG_BPF_TOOLCHAIN_BUILD_LLVM` / `CONFIG_GDB`，否则会触发近 4 小时 LLVM + `rust/host` 源码编译，直接撞破 GitHub Actions 单任务 6 小时硬超时。
+3. **禁止引入 Rust 编译链**：不要重新打开 `tuic-client`、`shadow-tls`、`dns2socks-rust`、`shadowsocks-rust-*` 或 `CONFIG_USE_LLVM_BUILD` / `CONFIG_BPF_TOOLCHAIN_BUILD_LLVM` / `CONFIG_GDB`（且须保持 `CONFIG_BPF_TOOLCHAIN_NONE=y`，防止 `make defconfig` 将互斥选项 `choice BPF_TOOLCHAIN` 弹回默认 `BUILD_LLVM`），否则会触发近 4 小时 LLVM + `rust/host` 源码编译，直接撞破 GitHub Actions 单任务 6 小时硬超时。
 4. **中文注释与 Unix `LF` 换行规范**：
    - 所有新增/修改的脚本、配置和工作流必须附带清晰的中文注释（注明日期、修改原因与恢复方式）。
    - 所有脚本与配置文件必须保存为 Unix `LF`（`\n`）换行，**禁止写入 Windows `CRLF`（`\r\n`）**。
    - 根目录 `depends-ubuntu-2204` 是纯空格分隔的包名列表，会被直接传给 `apt-get install`，**严禁在该文件内部写 `#` 注释**。
 5. **用户本地无 OpenWrt 编译环境**：每次改动必须在本地跑完配置生成、语法与格式校验后再汇报结果；未经用户确认，不擅自 `git push`。
+6. **编译报错优先查上游 Issues**：遇到固件编译、依赖或插件打包报错时，优先前往源作者仓库 https://github.com/coolsnowwolf/lede/issues（以及对应的 `coolsnowwolf/luci`、`coolsnowwolf/packages` 或第三方插件仓库 Issues/PR）检索是否有相同问题与现成解决办法，再制定本地修改或临时补丁，避免盲目试错。
 
 ---
 
@@ -60,6 +61,8 @@
    - **真正根因**：`unifreq/linux-6.12.y` 合入的 ZTE W152D 补丁（提交 `7ee09897b1`）在共享 `drivers/clk/meson/clk-regmap.c` 硬编码 `bypass_clk_disable = 1` 且无清理逻辑，导致 SM1（12nm G12A 时钟架构）调频重锁 `sys_pll` 时不断使能直接死锁（N1/GXL 因 Linux 侧 `sys_pll` 只读而未触发）。**解决**：X96 Max+ 使用 `+` 版（`6.18.x`）内核镜像即可正常启动。
 3. **`luci-app-turboacc` 在 `openwrt-25.12` 中不存在**：
    - 上游 `coolsnowwolf/luci` `openwrt-25.12` 分支已移除 `luci-app-turboacc`；`plugins.cfg` 已全部设为 `off`，软件流量分载直接在 LuCI「网络 → 防火墙」启用即可。
+4. **`luci-app-design-config` 已合并进 `luci-theme-design`**：
+   - 2026-12-19 上游 `coolsnowwolf/luci` `openwrt-25.12` 分支合入 PR #437（提交 `6479f98f`），将原独立包的设置页、中文翻译与 UCI 默认配置并入 `themes/luci-theme-design` 并删除原目录；`plugins.cfg` 已设为 `off` 且锁定 `luci-theme-design=on`，无功能缺失。
 
 ---
 
