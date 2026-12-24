@@ -25,7 +25,7 @@
 
 ## 二、不可违背的维护红线
 
-1. **严禁直接修改底座文件**：`aarch64/Lede2512/Lede2512_FOL.config`（旧 `arm64-r26.02.17-huge`）保持 100% 原封不动；任何包开关和顶层 `CONFIG_*` 调整，统一写入 `aarch64/Lede2512/plugins.cfg` 末尾的「自定义追加区」并运行 `build_plugins_cfg.py` 同步。
+1. **严禁直接修改底座文件**：`aarch64/Lede2512/Lede2512_FOL.config`（`arm64-r26.12.23-huge`）保持 100% 原封不动；任何包开关和顶层 `CONFIG_*` 调整，统一写入 `aarch64/Lede2512/plugins.cfg` 末尾的「自定义追加区」并运行 `build_plugins_cfg.py` 同步。
 2. **保留双矩阵与双内核现状**：
    - `.github/workflows/Lede2512_FOL.yml` 保持 `N1`（`-mtune=cortex-a53`）与 `X96`（`-mtune=cortex-a55`）双矩阵并行编译。
    - 不擅自改动 Releases `Files` 标签中的内核文件，保留 `Flippy_Lede2512_X96.yml` / `Flippy_Lede2512_N1.yml` 中 `basic`（6.12 `+o`）+ `plus`（6.18 `+`）双内核打包配置。
