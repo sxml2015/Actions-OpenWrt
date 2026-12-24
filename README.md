@@ -5,6 +5,8 @@
 
 全程只改仓库里的文本文件 + 在 Actions 页面点几下，**不需要本地编译环境，也不需要 SSH / make menuconfig**。
 
+> **AI Agent / 最新维护规范**：若本文历史章节与仓库现状有出入，一律以根目录 [AGENTS.md](./AGENTS.md) 和实际代码为准。
+
 > **2026-10-17 变更**：  
 > · 修正 `F打包_*` 的 `Invalid workflow file` 报错（`jobs.<id>.name` 不支持 `env` 上下文，已改为字面量）；  
 > · 修正 Python 包 wheel 名补丁的误伤（`itsdangerous` 等包编译失败）；  
@@ -53,9 +55,9 @@ off   CONFIG_PACKAGE_luci-app-ramfree        # 不编译（自动写 "# CONFIG_x
 skip  CONFIG_PACKAGE_luci-app-cpe            # 脚本不干预，保持基线 config 原值
 ```
 
-- 清单按 **91 个分组 / 539 项**排列（第一组「目前在用（必需）」→ Docker（dockerman）→  
+- 清单按分组排列（第一组「目前在用（必需）」→ Docker（dockerman）→  
   LuCI 应用插件 / 主题 / 协议 → Wifi 基础包 / 下载工具 …），每行末尾 `#` 后面是说明，随便改，不影响解析。  
-  当前状态是 **on 82 项 / off 457 项**。
+  当前真实条目统计以 `plugins.cfg` 文件头部注释为准（截至 `2026-12-24` 为 **93 组 / 516 项，on 59 项 / off 457 项**）。
 - **加插件**：在文件最末尾「自定义追加区」加一行；包名直接写（会自动补 `CONFIG_PACKAGE_` 前缀），  
   基线 config 里没有的条目脚本会自动补上代码。
 - **同一个条目写多次时，以最后一行那一行为准**，所以追加区可以覆盖上面的分组开关。
@@ -78,7 +80,7 @@ skip  CONFIG_PACKAGE_luci-app-cpe            # 脚本不干预，保持基线 co
 | 插件                   | 状态    | 说明                                                                                 |
 | -------------------- | ----- | ---------------------------------------------------------------------------------- |
 | `luci-app-dockerman` | **开** | 新版界面，在清单第 2 组「Docker（dockerman）」。需要配套引擎 `dockerd` / `docker` 和依赖 `luci-lib-docker` |
-| `luci-lib-docker`    | **开** | `luci-app-dockerman` 的必需依赖，关掉会导致 dockerman 不可用                                     |
+| `luci-lib-docker`    | **开** | 旧版 `dockerman` 依赖记录（注：`25.12` 新版 `dockerman` 已不再强依赖此旧包，当前已在 `verify-ignore.txt` 豁免） |
 | `luci-app-docker`    | **关** | 老版 Python 界面（配套 `python3-docker`、`python3-dockerpty`），已从清单里排除                      |
 
 插件字典里删掉了「Docker容器」这一整段（16 条），所以清单里的这套是靠  
@@ -246,12 +248,12 @@ CONFIG_TARGET_ARCH_PACKAGES="aarch64_generic"
 part1 → feeds update -a → feeds install -a → part2 → make defconfig → make download → make
 ```
 
-（`part2` 内部还会再跑一次 `feeds update/install`，然后依次调用 `clone_thirdparty.sh`、`thirdparty.sh`。）
+（`part2` 内部只执行 `./scripts/feeds update -i` 离线重建索引和 `./scripts/feeds install -a`，不再重复联网全量 `update -a`，然后依次调用 `clone_thirdparty.sh`、`thirdparty.sh`。）
 
 | 要改的东西                                                                 | 放哪个脚本                                                            | 为什么                                         |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------- |
 | `package/lean/*`、`include/*`、`target/*`、`package/base-files`（lede 自带） | **`2512diy-part1.sh`**                                           | 克隆完 lede 就存在；跑在 feeds update 之前，最不会被覆盖      |
-| `feeds/packages/*`、`feeds/luci/*`（feeds 里的包）                          | **`2512diy-part2.sh`**，且必须写在 `./scripts/feeds install -a` **之后** | feeds 目录那时才存在；part2 自己还会再 update 一次，写前面会被冲掉 |
+| `feeds/packages/*`、`feeds/luci/*`（feeds 里的包）                          | **`2512diy-part2.sh`**，且必须写在 `./scripts/feeds install -a` **之后** | feeds 目录那时才存在；写在其前面容易被 `feeds install -a` 覆盖 |
 | 第三方克隆进来的包                                                             | **`aarch64/Lede2512/thirdparty.sh`**                             | 克隆完成后自动执行                                   |
 | 装编译依赖、改全局环境                                                           | `2512diy-part2.sh` 开头                                            | 早执行                                         |
 
@@ -431,6 +433,8 @@ make[3]: *** [modules/fs.mk:534: .../kmod-fs-nfs-common-rpcsec_6.18.58-1_aarch64
 
 ## 补充 C、FileBrowser 网页文件管理（第三方界面 + 官方预编译二进制）
 
+> **2026-12-08 状态更新**：FileBrowser 已从当前固件移除（`feeds.conf.default` / `2512diy-part1.sh` 接线已删，`plugins.cfg` 设为 `off`），本节保留作为历史接入记录供日后恢复参考。
+
 2026-11-05 接入。来源：`https://github.com/sxml/luci-app-filebrowser`（Lua/CBI 界面）。
 
 ### C.1 为什么不是「克隆下来就能用」
@@ -539,23 +543,19 @@ PKG_HASH:=c55b3450b6ac07ef73b5b49f0b2955a8e755100b71af1df73f9e5d25b12fd27a
 
 | 设备                 | CPU           | CONFIG_TARGET_OPTIMIZATION                           |
 | ------------------ | ------------- | ---------------------------------------------------- |
-| Phicomm N1 (s905d) | 4× Cortex-A53 | `-Os -pipe -mcpu=generic`                            |
-| X96 Max+ (s905x3)  | 4× Cortex-A55 | `-Os -pipe -march=armv8-a+crypto -mtune=cortex-a55 ` |
+| Phicomm N1 (s905d) | 4× Cortex-A53 | `-Os -pipe -march=armv8-a+crypto -mtune=cortex-a53`  |
+| X96 Max+ (s905x3)  | 4× Cortex-A55 | `-Os -pipe -march=armv8-a+crypto -mtune=cortex-a55`  |
 
 两个矩阵任务使用**独立编译缓存**（`Build2512-N1` / `Build2512-X96`），互不污染。
 
 关于这两个参数的差别（**决定能不能刷到别的盒子上的是 `-march`，不是 `-mtune`**）：
 
-- `-mcpu=generic`（N1）＝ 基础 ARMv8-A，不启用任何 CPU 专属扩展，**兼容性最好**，  
-  所有 armv8-a 盒子都能跑，但用不上硬件加密加速。
-- `-march=armv8-a+crypto`（X96）会让编译器真的生成 AES / SHA 硬件指令，  
+- `-march=armv8-a+crypto`（N1 与 X96 均启用）会让编译器真的生成 AES / SHA 硬件指令，  
   加解密性能明显更好（OpenSSL、WireGuard、代理类插件受益），  
-  **代价是只能跑在支持 crypto 扩展的 CPU 上**——N1 的 A53 带 crypto 所以能跑，  
+  **代价是只能跑在支持 crypto 扩展的 CPU 上**——N1 的 A53 与 X96 的 A55 均带 crypto 所以都能跑，  
   但放到不带 crypto 的老盒子会 illegal instruction 崩。
-- `-mtune=cortex-a55` **不影响兼容性**，只告诉编译器按 A55 的流水线做指令调度。  
-  它和 `-march` 是独立的：这里 `-march` 仍是 `armv8-a`，所以生成的二进制一样能在  
-  A53 上跑，只是调度按 A55 优化。（GCC 8.1 起支持 `-mtune=cortex-a55`，本项目工具链是  
-  GCC 13/14，没问题。）
+- `-mtune=cortex-a53` / `-mtune=cortex-a55` **不影响兼容性**，只告诉编译器分别按 A53 或 A55 的流水线做指令调度。  
+  它和 `-march` 是独立的：两台设备的 `-march` 均为 `armv8-a+crypto`，差异仅在流水线调度调优。
 
 ## 六、Flippy 打包区分设备
 

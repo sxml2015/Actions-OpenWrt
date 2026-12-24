@@ -3,6 +3,7 @@
 本文件用于指导任何新对话、不同模型或后续接入的 AI Agent，在无需重复追问背景的情况下，安全、准确地维护本仓库（`coolsnowwolf/lede` + LuCI `openwrt-25.12` 分支，使用 `unifreq/openwrt_packit` 打包）。
 
 > 本仓库全部使用**相对路径**配置，无硬编码本机目录限制，打包备份或 `git clone` 到任意目录均可直接继续使用。
+> 若 `README.md` 中的历史章节与本文件或仓库实际代码存在差异，一律以本文件（`AGENTS.md`）和仓库当前代码为准。
 
 ---
 
@@ -15,11 +16,13 @@
    - **Phicomm N1 (`S905D` / GXL)**：旁路由，接 R3G 路由器，不使用 Wi-Fi。
 2. **核心代理与必保插件/依赖**：
    - **Sing-Box（主力协议：Hysteria2 TLS、VLESS Reality Vision、TUIC TLS）**：必须保证 `sing-box` 启用，且保留 `CONFIG_SING_BOX_BUILD_QUIC=y`、`CONFIG_SING_BOX_BUILD_UTLS=y`、`CONFIG_SING_BOX_BUILD_CLASH_API=y`、`CONFIG_SING_BOX_BUILD_GVISOR=y`、`CONFIG_SING_BOX_BUILD_ACME=y`、`CONFIG_SING_BOX_BUILD_WIREGUARD=y`，以及 `xray-core`、`v2ray-geoip`、`v2ray-geosite`、`geoview`、`chinadns-ng`、`dns2socks`、`ca-bundle`、`kmod-tun`、`kmod-inet-diag`、`kmod-netlink-diag`。
-   - **OpenClash**：必须保留 `ruby`、`ruby-yaml` 及配套依赖。
+   - **OpenClash**：必须保留内置 `mihomo`（OpenClash 备用内核）、`ruby`、`ruby-yaml` 及配套依赖。
    - **晶晨宝盒（`luci-app-amlogic`）与 DiskMan（`luci-app-diskman`）**：必须保留 `btrfs-progs`、`parted`、`e2fsprogs`、`resize2fs`、`dosfstools`、`blkid`、`lsblk`、`smartmontools`、`losetup`、`uuidgen`、`tar`、`pigz`、`gzip`、`unzip`、`pv`、`bash`、`jq`、`curl`。
    - **在用功能插件清单**：
      - 系统菜单：`WireGuard`（`luci-proto-wireguard`）、`Netdata`、`ttyd`、磁盘管理（`diskman`）、定时重启（`autoreboot`）、释放内存（`ramfree`）、`Design` 主题配置（`luci-theme-design`，上游 PR #437 已内建原 `luci-app-design-config` 设置页）。
      - 插件服务：晶晨宝盒（`amlogic`）、`PassWall`、`PassWall 2`、`OpenClash`、`DDNS-GO`、`Folder Backup`（`luci-app-folder-backup`）、`SmartDNS`、`Watchcat`、`Dockerman`（`luci-app-dockerman`，非老版 `luci-app-docker`）、`UPnP`（`luci-app-upnp`）、`Syncthing`（预编译二进制加速版）、挂载 SMB 网络共享（`cifs-mount`）、网络共享（`samba4`）、上网时间控制（`luci-app-netguard`）。
+3. **防火墙与包管理器锁定**：
+   - 固定使用 **`FW3`（`CONFIG_PACKAGE_firewall=y` + `iptables` + `miniupnpd-iptables`）与 `opkg`**，**严禁切换 `FW4`（`firewall4` / `nftables`）或 `apk`**。`luci-app-netguard`、`PassWall`（`Iptables_Transparent_Proxy`）、`OpenClash`、`xt_FULLCONENAT` 与下方 `/etc/firewall.user` 自定义绕过规则均强依赖 `FW3`。
 
 ---
 
@@ -29,7 +32,7 @@
 2. **保留双矩阵与双内核现状**：
    - `.github/workflows/Lede2512_FOL.yml` 保持 `N1`（`-mtune=cortex-a53`）与 `X96`（`-mtune=cortex-a55`）双矩阵并行编译。
    - 不擅自改动 Releases `Files` 标签中的内核文件，保留 `Flippy_Lede2512_X96.yml` / `Flippy_Lede2512_N1.yml` 中 `basic`（6.12 `+o`）+ `plus`（6.18 `+`）双内核打包配置。
-3. **禁止引入 Rust 编译链**：不要重新打开 `tuic-client`、`shadow-tls`、`dns2socks-rust`、`shadowsocks-rust-*` 或 `CONFIG_USE_LLVM_BUILD` / `CONFIG_BPF_TOOLCHAIN_BUILD_LLVM` / `CONFIG_GDB`（且须保持 `CONFIG_BPF_TOOLCHAIN_NONE=y`，防止 `make defconfig` 将互斥选项 `choice BPF_TOOLCHAIN` 弹回默认 `BUILD_LLVM`），否则会触发近 4 小时 LLVM + `rust/host` 源码编译，直接撞破 GitHub Actions 单任务 6 小时硬超时。
+3. **禁止引入 Rust 编译链与已知重包**：不要重新打开 `tuic-client`、`shadow-tls`、`dns2socks-rust`、`shadowsocks-rust-*`、`easytier`（纯 Rust 源码编译，且上游 `openwrt-25.12` 无 `luci-app-easytier`）、`easymesh`（无线 Mesh，禁 Wi-Fi 且上游无包）、新基线残留的 Qt6（`libQt6Core` / `libQt6Network` / `libQt6Sql` / `libQt6Xml`）与 `libdrm`，以及 `CONFIG_USE_LLVM_BUILD` / `CONFIG_BPF_TOOLCHAIN_BUILD_LLVM` / `CONFIG_GDB`（且须保持 `CONFIG_BPF_TOOLCHAIN_NONE=y`，防止 `make defconfig` 将互斥选项 `choice BPF_TOOLCHAIN` 弹回默认 `BUILD_LLVM`），否则会触发近 4 小时 LLVM + `rust/host` 源码编译，直接撞破 GitHub Actions 单任务 6 小时硬超时。
 4. **中文注释与 Unix `LF` 换行规范**：
    - 所有新增/修改的脚本、配置和工作流必须附带清晰的中文注释（注明日期、修改原因与恢复方式）。
    - 所有脚本与配置文件必须保存为 Unix `LF`（`\n`）换行，**禁止写入 Windows `CRLF`（`\r\n`）**。
@@ -63,6 +66,18 @@
    - 上游 `coolsnowwolf/luci` `openwrt-25.12` 分支已移除 `luci-app-turboacc`；`plugins.cfg` 已全部设为 `off`，软件流量分载直接在 LuCI「网络 → 防火墙」启用即可。
 4. **`luci-app-design-config` 已合并进 `luci-theme-design`**：
    - 2026-12-19 上游 `coolsnowwolf/luci` `openwrt-25.12` 分支合入 PR #437（提交 `6479f98f`），将原独立包的设置页、中文翻译与 UCI 默认配置并入 `themes/luci-theme-design` 并删除原目录；`plugins.cfg` 已设为 `off` 且锁定 `luci-theme-design=on`，无功能缺失。
+5. **Linux `6.18.67` 下 X96 Max+ 经 WireGuard（`WG1`）转发访问远程 N1 极卡 / 报 `XHR request timed out`**：
+   - **真正根因**：X96 本机直连 N1（12~14 ms）与 N1 本地均正常，唯独 X96 下级设备经 `FORWARD` 链访问 `WG1` 时，Linux `6.18` 下 `xt_FLOWOFFLOAD`（软件流量分载）转发三层无 MAC 隧道口存在丢包回归（N1 端 TCP 重传率 ~22%）。
+   - **双机防火墙推荐设置**：
+     - **X96 Max+（主路由）**：保持「软件流量卸载」+ `FULLCONENAT` + `bbr` + 不勾「丢弃无效数据包」，并在 LuCI「网络 → 防火墙 → 自定义规则」（`/etc/firewall.user`）添加下方 4 行绕过规则（保留日常 WAN/LAN 软分载加速，仅对 `WG1` 转发精准跳过 `FLOWOFFLOAD`）。
+     - **Phicomm N1（旁路由）**：流量卸载类型选「无」+ FullCone NAT 选「禁用」+ `bbr` + 不勾「丢弃无效数据包」。
+   ```sh
+   # 绕过 Linux 6.18 下 xt_FLOWOFFLOAD 转发 WireGuard (WG1) 隧道导致的丢包与卡顿
+   iptables -I forwarding_rule 1 -i WG1 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+   iptables -I forwarding_rule 1 -o WG1 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+   ip6tables -I forwarding_rule 1 -i WG1 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+   ip6tables -I forwarding_rule 1 -o WG1 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+   ```
 
 ---
 
